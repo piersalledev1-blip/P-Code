@@ -97,6 +97,12 @@
 [data-component="home-session-search"] input {
   color: #f5f7fb !important;
   background: transparent !important;
+  caret-color: #f5f7fb !important;
+}
+
+[data-component="home-session-search"] input::placeholder {
+  color: #aebbd0 !important;
+  opacity: 1 !important;
 }
 
 @media (max-width: 1023px) {

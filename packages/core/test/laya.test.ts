@@ -23,6 +23,59 @@ describe("Laya verification evidence", () => {
 })
 
 
+describe("Laya completion gate", () => {
+  test("rejects completion when a worker is incomplete", () => {
+    expect(
+      LayaTool.completionIssue({
+        phase: "completed",
+        objective: "Build a website",
+        currentStep: "done",
+        workers: [{ id: "worker-1", task: "Build", status: "running" }],
+        verification: [],
+        nextAction: "",
+        updatedAt: 1,
+      }),
+    ).toContain("workers are not completed")
+  })
+
+  test("rejects build completion without visible Chrome and responsive evidence", () => {
+    expect(
+      LayaTool.completionIssue({
+        phase: "completed",
+        objective: "Build a responsive website",
+        currentStep: "done",
+        workers: [{ id: "worker-1", task: "Build", status: "completed" }],
+        verification: [{ name: "HTML validation", status: "passed", command: "python3 validation", exitCode: 0 }],
+        nextAction: "",
+        updatedAt: 1,
+      }),
+    ).toContain("visible Chrome visual smoke-test evidence")
+  })
+
+  test("accepts build completion only with visual Chrome and viewport evidence", () => {
+    expect(
+      LayaTool.completionIssue({
+        phase: "completed",
+        objective: "Build a responsive website",
+        currentStep: "verified",
+        workers: [{ id: "worker-1", task: "Build", status: "completed" }],
+        verification: [
+          { name: "Chrome visual smoke test", status: "passed", command: "visible Chrome smoke test", exitCode: 0 },
+          {
+            name: "Responsive visual review",
+            status: "passed",
+            command: "visible Chrome responsive review",
+            exitCode: 0,
+            detail: "1440x900, 1024x768, 768x1024, 390x844, 360x800",
+          },
+        ],
+        nextAction: "",
+        updatedAt: 1,
+      }),
+    ).toBeUndefined()
+  })
+})
+
 describe("Laya worker attempt history", () => {
   test("accepts a stable logical worker with multiple distinct attempts", () => {
     const worker = Schema.decodeUnknownSync(LayaTool.Worker)({

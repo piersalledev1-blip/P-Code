@@ -47,6 +47,31 @@ export const verificationIssue = (check: Verification): string | undefined => {
     return `Verification "${check.name}" marked failed must include its command and a non-zero or null exit code.`
 }
 
+export const completionIssue = (state: State): string | undefined => {
+  if (state.phase !== "completed") return undefined
+
+  const incompleteWorkers = state.workers.filter((worker) => worker.status !== "completed")
+  if (incompleteWorkers.length > 0)
+    return `Cannot mark Laya completed while workers are not completed: ${incompleteWorkers.map((worker) => worker.id).join(", ")}.`
+
+  const incompleteChecks = state.verification.filter((check) => check.status !== "passed")
+  if (incompleteChecks.length > 0)
+    return `Cannot mark Laya completed while verification is not fully passed: ${incompleteChecks.map((check) => check.name).join(", ")}.`
+
+  const buildLike = /build|website|web app|frontend|ui|interface|responsive/i.test(state.objective)
+  if (buildLike) {
+    const visual = state.verification.find((check) => /visual.*chrome|chrome.*visual/i.test(check.name))
+    const responsive = state.verification.find((check) => /responsive.*visual|visual.*responsive/i.test(check.name))
+    if (!visual || visual.status !== "passed")
+      return "Cannot mark a build completed without passed visible Chrome visual smoke-test evidence."
+    if (!responsive || responsive.status !== "passed")
+      return "Cannot mark a build completed without passed visual responsive-review evidence."
+    const viewportEvidence = responsive.detail ?? ""
+    if (!/1440x900|1024x768|768x1024|390x844|360x800/.test(viewportEvidence))
+      return "Responsive visual review must record the required viewport evidence: 1440x900, 1024x768, 768x1024, 390x844, and 360x800."
+  }
+}
+
 export const State = Schema.Struct({
   phase: Schema.Literals([
     "planning",
@@ -137,6 +162,8 @@ export const description = [
   "When a worker returns, update its attempt history and final status/result. Preserve all previous attempts; never erase failed attempts when retrying.",
   "A retry is a new child session linked to the same logical worker. Keep the logical worker ID stable and append a new attempt with its session ID, model, and timestamps.",
   "After recording the result, inspect the worker's actual changes and publish verification checks. Never mark the overall objective completed just because workers returned.",
+  "Completion is gated: every worker must be completed and every verification check must be passed before phase=completed. For build/website/UI work, completion additionally requires visible Chrome visual smoke-test evidence and a passed visual responsive review covering 1440x900, 1024x768, 768x1024, 390x844, and 360x800.",
+  "Responsive verification must be visual in Chrome, not inferred from CSS/static checks or background-only automation. If any check fails, keep the task incomplete, ask Laya for the next corrective action, apply it, and rerun the full smoke-test loop.",
   "projectContext is durable, project-scoped context stored in .piersalle/PROJECT_CONTEXT.md and mirrored into session metadata. Record stable architecture decisions, constraints, important file locations, and current implementation facts. Keep it concise and factual; never store credentials or secrets. Maximum 12,000 characters.",
   "Do not use this as decoration: only report work that is actually being performed or verified.",
 ].join("\n")
@@ -205,6 +232,12 @@ export const Plugin = {
                 if (issue) return yield* new ToolFailure({ message: issue })
               }
               const next = mergeState(current, effectiveInput)
+              const completionError = completionIssue(next)
+              if (completionError) {
+                return yield* new ToolFailure({
+                  message: `${completionError} Keep the task incomplete and set nextAction to the corrective step. If the failure came from a worker, ask Laya for the next corrective action, apply it, then rerun the full verification loop.`,
+                })
+              }
 
               if (input.action === "clear") {
                 const metadata = { ...(session.metadata ?? {}) }
