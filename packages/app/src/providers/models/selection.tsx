@@ -395,15 +395,20 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
 
     const defaultModel = () => {
       const priority = ["nvidia", "google", "openrouter", ...popularProviders.filter((id) => !["nvidia", "google", "openrouter"].includes(id))]
+
       const connected = providers.connected().toSorted(
         (a, b) => priority.indexOf(a.id) - priority.indexOf(b.id),
       )
+
       for (const provider of connected) {
         const first = Object.values(provider.models).find(
           (item) => item.cost?.input === 0 && item.cost?.output === 0 && item.capabilities.toolcall,
         )
+
         if (!first) continue
+
         const model = { providerID: provider.id, modelID: first.id }
+
         if (validModel(model)) return model
       }
     }

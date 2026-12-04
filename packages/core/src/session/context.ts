@@ -1,6 +1,8 @@
 export * as SessionContext from "./context.js"
 
 import { Model } from "../model.js"
+import { Provider } from "../provider.js"
+import { Config } from "../config.js"
 import { Permission } from "../permission.js"
 import { Context, Effect, Exit, Layer } from "effect"
 import { Agent } from "../agent.js"
@@ -25,6 +27,51 @@ import { SessionModelRequest } from "./model-request.js"
 import { SessionRunnerModel } from "./runner/model.js"
 import { SessionSchema } from "./schema.js"
 import { SessionStore } from "./store.js"
+
+export function selectFallbackModel(
+  currentProvider: string,
+  defaults: Readonly<Record<string, string | undefined>>,
+  available: ReadonlyArray<{
+    providerID: string
+    id: string
+    capabilities: { input: readonly string[]; output: readonly string[]; tools: boolean }
+  }>,
+) {
+  const order = ["nvidia", "openrouter", "google"]
+  const current = order.indexOf(currentProvider)
+  if (current < 0 || current >= order.length - 1) return undefined
+  for (const providerID of order.slice(current + 1)) {
+    const modelID = defaults[providerID]
+    if (!modelID) continue
+    const candidate = available.find((item) => item.providerID === providerID && item.id === modelID)
+    if (!candidate) continue
+    if (
+      !candidate.capabilities.input.includes("text") ||
+      !candidate.capabilities.output.includes("text") ||
+      !candidate.capabilities.tools
+    ) continue
+    return Model.Ref.make({ providerID: Provider.ID.make(providerID), id: Model.ID.make(modelID) })
+  }
+  return undefined
+}
+
+export function resolveFallback<T>(
+  currentProvider: string,
+  defaults: Readonly<Record<string, string | undefined>>,
+  available: Parameters<typeof selectFallbackModel>[2],
+  resolve: (ref: Model.Ref) => Effect.Effect<T, unknown>,
+): Effect.Effect<{ ref: Model.Ref; value: T } | undefined> {
+  return Effect.gen(function* () {
+    let provider = currentProvider
+    while (true) {
+      const ref = selectFallbackModel(provider, defaults, available)
+      if (!ref) return undefined
+      const result = yield* Effect.exit(resolve(ref))
+      if (Exit.isSuccess(result)) return { ref, value: result.value }
+      provider = ref.providerID
+    }
+  })
+}
 
 export interface Selection {
   readonly session: SessionSchema.Info
@@ -78,6 +125,7 @@ const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const agents = yield* Agent.Service
+    const config = yield* Config.Service
     const builtins = yield* InstructionBuiltIns.Service
     const model = yield* Model.Service
     const db = (yield* Database.Service).db
@@ -178,32 +226,28 @@ const layer = Layer.effect(
     })
 
     const fallback = Effect.fn("SessionContext.fallback")(function* (loaded: Loaded) {
-      const order = ["nvidia", "google", "openrouter"]
-      const current = order.indexOf(loaded.model.ref.providerID)
-      if (current < 0 || current >= order.length - 1) return undefined
-      const available = yield* model.available()
-      for (const providerID of order.slice(current + 1)) {
-        const candidates = available
-          .filter((item) => item.providerID === providerID)
-          .filter((item) => {
-            const costs = Array.isArray(item.cost) ? item.cost : [item.cost]
-            return costs.length > 0 && costs.every((cost) => cost.input === 0 && cost.output === 0)
-          })
-          .filter((item) => item.capabilities.input.includes("text") && item.capabilities.output.includes("text") && item.capabilities.tools)
-        for (const candidate of candidates) {
-          const ref = Model.Ref.make({ providerID: candidate.providerID, id: candidate.id })
-          const resolved = yield* Effect.exit(resolveModel(
-            { ...loaded.session, model: ref },
-            { kind: "primary", agent: loaded.agent.id },
-          ))
-          if (Exit.isFailure(resolved)) continue
-          return {
-            ...loaded,
-            model: resolved.value,
-          }
-        }
+      // Provider-specific defaults are explicit user choices. Never substitute an arbitrary catalog model.
+      const configured = yield* config.entries()
+      const providerConfig: Record<string, { defaultModel?: string }> = {}
+      for (const entry of configured) {
+        if (entry.type !== "document" || !entry.info.providers) continue
+        for (const [providerID, value] of Object.entries(entry.info.providers)) providerConfig[providerID] = value
       }
-      return undefined
+      const available = yield* model.available()
+      const defaults = Object.fromEntries(Object.entries(providerConfig).map(([id, value]) => [id, value.defaultModel]))
+      // A catalog entry can exist while its adapter or current agent policy rejects it.
+      // Continue to the next configured provider, and return the first successfully resolved model.
+      const resolved = yield* resolveFallback(
+        loaded.model.ref.providerID,
+        defaults,
+        available,
+        (ref) => resolveModel(
+          { ...loaded.session, model: ref },
+          { kind: "primary", agent: loaded.agent.id },
+        ),
+      )
+      if (!resolved) return undefined
+      return { ...loaded, model: resolved.value }
     })
 
     const load = Effect.fn("SessionContext.load")(function* (selection: Selection) {
@@ -248,6 +292,7 @@ export const node = makeLocationNode({
   layer,
   deps: [
     Agent.node,
+    Config.node,
     Model.node,
     Database.node,
     InstructionBuiltIns.node,

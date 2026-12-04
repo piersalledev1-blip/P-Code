@@ -13,5 +13,6 @@ export function hasProviderCredentials(input: {
   if (input.providerID === "ollama") return true
   const integrationID = input.integrationID ?? input.providerID
   const integration = input.integrations.find((item) => item.id === integrationID)
+
   return integration?.connections.some((item) => item.type === "credential" || item.type === "env") ?? false
 }

@@ -90,7 +90,11 @@ export const Plugin = define({
           })
         }
       }
-      sources.defaultModel = Config.latest(loaded.entries, "model")
+      const configuredDefault = Config.latest(loaded.entries, "model")
+      const nvidiaDefault = configuredProviders(loaded.entries).find(([id]) => id === "nvidia")?.[1].defaultModel
+      sources.defaultModel = configuredDefault ?? (nvidiaDefault
+        ? { providerID: Provider.ID.make("nvidia"), model: Model.ID.make(nvidiaDefault) }
+        : undefined)
       sources.models = next
     })
 

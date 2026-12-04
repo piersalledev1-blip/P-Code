@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { latestModels, uniqueModels } from "./models"
+import { FREE_MODEL_PROVIDER_IDS, isFreeModel, latestModels, uniqueModels } from "./models"
 
 const model = (provider: string, id: string, release_date: string, family?: string) => ({
   id,
@@ -52,4 +52,14 @@ test("uniqueModels keeps the first of each model in order", () => {
     { providerID: "b", modelID: "1" },
     { providerID: "a", modelID: "2" },
   ])
+})
+
+test("OpenCode free models are included in the chat model provider allow-list", () => {
+  expect(FREE_MODEL_PROVIDER_IDS).toContain("opencode")
+})
+
+test("recognizes OpenCode free models when the catalogue omits output pricing", () => {
+  expect(isFreeModel({ provider: { id: "opencode" }, cost: { input: 0 } })).toBe(true)
+  expect(isFreeModel({ provider: { id: "opencode" }, cost: { input: 1 } })).toBe(false)
+  expect(isFreeModel({ provider: { id: "opencode" }, cost: { input: 0, output: 1 } })).toBe(false)
 })

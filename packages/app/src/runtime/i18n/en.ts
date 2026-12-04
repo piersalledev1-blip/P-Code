@@ -145,7 +145,7 @@ export const dict = {
   "dialog.provider.connections.count.one": "{{count}} connection",
   "dialog.provider.connections.count.other": "{{count}} connections",
   "dialog.provider.tag.recommended": "Recommended",
-  "dialog.provider.opencode.note": "Curated models including Claude, GPT, Gemini and more",
+  "dialog.provider.opencode.note": "Sign in with your OpenCode account to use its free hosted models, including DeepSeek when available.",
   "dialog.provider.opencode.tagline": "Reliable optimized models",
   "dialog.provider.opencodeGo.tagline": "Low cost subscription for everyone",
   "dialog.provider.anthropic.note": "Direct access to Claude models via API key",

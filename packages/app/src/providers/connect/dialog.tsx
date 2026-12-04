@@ -295,7 +295,7 @@ const METHOD_ICON = {
 } as const satisfies Record<ProviderConnectMethod["type"], string>
 
 // The TUI's integration groups and order, with connected integrations pulled up into their own group first.
-const POPULAR = ["google", "nvidia", "iteracompute", "ollama"]
+const POPULAR = ["nvidia", "openrouter", "google", "iteracompute", "ollama"]
 
 function ProviderPicker(props: { directory?: string; onSelect: (provider: string) => void; onPrepare?: () => void }) {
   const integrations = useIntegrations(() => props.directory)
@@ -926,10 +926,11 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
     const form = new FormData(event.currentTarget)
     const value = form.get(name)
     const label = labelName ? form.get(labelName) : undefined
+
     props.controller.input({
       type: "entry.submitted",
       value: value instanceof File || value === null ? "" : value,
-      label: typeof label === "string" ? label : undefined,
+      label: label instanceof File || label === null ? undefined : label,
     })
   }
 

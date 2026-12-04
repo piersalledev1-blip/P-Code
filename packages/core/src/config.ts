@@ -25,6 +25,22 @@ import { WellKnown } from "./wellknown.js"
 import { AppProcess } from "@opencode/util/process"
 import { ChildProcess } from "effect/process"
 
+
+export function applyConfigPatch(text: string, patch: Patch) {
+  let updated = text
+  if (patch.shell !== undefined) {
+    updated = applyEdits(updated, modify(updated, ["shell"], patch.shell ?? undefined, {
+      formattingOptions: { tabSize: 2, insertSpaces: true },
+    }))
+  }
+  for (const [providerID, value] of Object.entries(patch.providerDefaults ?? {})) {
+    updated = applyEdits(updated, modify(updated, ["providers", providerID, "defaultModel"], value.defaultModel ?? undefined, {
+      formattingOptions: { tabSize: 2, insertSpaces: true },
+    }))
+  }
+  return updated
+}
+
 export function latest<K extends keyof Info>(entries: readonly Entry[], key: K): Info[K] | undefined {
   return entries.findLast((entry): entry is Document => entry.type === "document" && entry.info[key] !== undefined)
     ?.info[key]
@@ -475,12 +491,7 @@ export const layer = (options?: Options) =>
           const text = (yield* fs.readFileStringSafe(filepath)) ?? "{}\n"
           const updated = yield* Effect.try({
             try: () =>
-              applyEdits(
-                text,
-                modify(text, ["shell"], patch.shell ?? undefined, {
-                  formattingOptions: { tabSize: 2, insertSpaces: true },
-                }),
-              ),
+              applyConfigPatch(text, patch),
             catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
           })
           yield* fs.writeWithDirs(filepath, updated.endsWith("\n") ? updated : `${updated}\n`)

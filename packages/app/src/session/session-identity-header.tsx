@@ -1,4 +1,5 @@
 import type { SessionInfo } from "@opencode/client/promise"
+import { Schema } from "effect"
 import type { MountedSession, SessionScreen } from "@opencode/plugin/gui"
 import { Icon } from "@opencode/ui/icon"
 import { Menu } from "@opencode/ui/menu"
@@ -546,33 +547,61 @@ export function useOpenSessionRoute() {
   }
 }
 
-type LayaState = {
-  phase?: string
-  objective?: string
-  currentStep?: string
-  nextAction?: string
-  projectContext?: string
-  workers?: Array<{
-    id: string; task: string; status: string; model?: string; sessionID?: string; result?: string; attempt?: number
-    attempts?: Array<{ sessionID: string; model?: string; status: string; startedAt: number; finishedAt?: number; result?: string }>
-  }>
-  verification?: Array<{
-    name: string
-    status: string
-    detail?: string
-    command?: string
-    exitCode?: number | null
-    outputPath?: string
-    checkedAt?: number
-  }>
-}
+const LayaStateSchema = Schema.Struct({
+  phase: Schema.optional(Schema.String),
+  objective: Schema.optional(Schema.String),
+  currentStep: Schema.optional(Schema.String),
+  nextAction: Schema.optional(Schema.String),
+  projectContext: Schema.optional(Schema.String),
+  workers: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        task: Schema.String,
+        status: Schema.String,
+        model: Schema.optional(Schema.String),
+        sessionID: Schema.optional(Schema.String),
+        result: Schema.optional(Schema.String),
+        attempt: Schema.optional(Schema.Number),
+        attempts: Schema.optional(
+          Schema.Array(
+            Schema.Struct({
+              sessionID: Schema.String,
+              model: Schema.optional(Schema.String),
+              status: Schema.String,
+              startedAt: Schema.Number,
+              finishedAt: Schema.optional(Schema.Number),
+              result: Schema.optional(Schema.String),
+            }),
+          ),
+        ),
+      }),
+    ),
+  ),
+  verification: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        status: Schema.String,
+        detail: Schema.optional(Schema.String),
+        command: Schema.optional(Schema.String),
+        exitCode: Schema.optional(Schema.NullOr(Schema.Number)),
+        outputPath: Schema.optional(Schema.String),
+        checkedAt: Schema.optional(Schema.Number),
+      }),
+    ),
+  ),
+})
+
 
 function LayaStatus(props: { sessionID: string }) {
   const server = useServer()
   const [ui, setUI] = createStore({ open: false })
+
   const state = createMemo(() => {
-    const metadata = server.ctx.data.session.get(props.sessionID)?.metadata as Record<string, unknown> | undefined
-    return metadata?.laya as LayaState | undefined
+    const value = server.ctx.data.session.get(props.sessionID)?.metadata?.laya
+
+    return Schema.is(LayaStateSchema)(value) ? value : undefined
   })
 
   const phase = createMemo(() => state()?.phase?.replaceAll("_", " ") ?? "idle")

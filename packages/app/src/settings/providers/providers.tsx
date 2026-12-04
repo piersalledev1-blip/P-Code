@@ -240,6 +240,7 @@ export const SettingsProviders: Component<{
       .popular()
       .filter((p) => {
         if (!isPiersalleProvider(p.id)) return false
+
         if (p.id !== CONSOLE_INTEGRATION || !account) return !connectedIDs.has(p.id)
 
         return account.connections.find((connection) => connection.type === "credential")?.method !== "oauth"

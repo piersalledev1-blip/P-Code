@@ -11,6 +11,9 @@ type Visibility = "show" | "hide"
 
 const RECENT_LIMIT = 5
 
+// Providers whose free hosted models are exposed in the chat model picker.
+export const FREE_MODEL_PROVIDER_IDS = ["google", "nvidia", "openrouter", "opencode", "iteracompute", "ollama"] as const
+
 // luxon's diffNow().as("months") used an average month; keep the same window.
 const sixMonths = 6 * 30.436875 * 24 * 60 * 60 * 1000
 
@@ -23,7 +26,8 @@ export const isFreeModel = (model: {
   cost?: { input?: number; output?: number }
 }) =>
   model.provider.id === "ollama" ||
-  (model.cost?.input === 0 && model.cost?.output === 0)
+  (model.cost?.input === 0 &&
+    (model.cost.output === 0 || (model.provider.id === "opencode" && model.cost.output === undefined)))
 
 // The newest release of each family per provider. A free model shares its family and release date with its paid twin,
 // so the two are grouped apart. A tie keeps the first model listed.
@@ -61,7 +65,7 @@ const createModelsController = (directory: Accessor<string | undefined>) => {
 
   const available = createMemo(() =>
     providers.connected()
-      .filter((p) => ["google", "nvidia", "openrouter", "iteracompute", "ollama"].includes(p.id))
+      .filter((p) => (FREE_MODEL_PROVIDER_IDS as readonly string[]).includes(p.id))
       .filter((p) => hasProviderCredentials({ providerID: p.id, integrationID: p.integrationID, integrations: integrations.list() }))
       .flatMap((p) =>
         Object.values(p.models)

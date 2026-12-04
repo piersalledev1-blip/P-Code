@@ -113,6 +113,7 @@ class ModelConfig extends Schema.Class<ModelConfig>("Config.Model")({
 export class Info extends Schema.Class<Info>("Config.Provider")({
   canonical: Provider.ID.pipe(optional),
   name: Schema.String.pipe(optional),
+  defaultModel: ID.pipe(optional).annotate({ description: "Provider-specific default model used when this provider is selected for Piersalle failover" }),
   env: Schema.String.pipe(Schema.Array, optional),
   package: Schema.String.pipe(optional),
   // Defaults for every model of this provider; model compatibility overrides individual fields.

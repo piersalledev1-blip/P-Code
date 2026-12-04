@@ -183,6 +183,7 @@ export const OpencodePlugin = define<
   | HttpClient.HttpClient
   | Bus.Service
   | Config.Service
+  | Credential.Service
   | Flag.Service
   | InstructionDiscovery.Service
   | SharedCache.Service
@@ -538,11 +539,60 @@ export const OpencodePlugin = define<
         }),
       )
 
+    // Rotate the stored OpenCode Console account before the session retry when the current account is rate-limited.
+    // This changes the active account only after a confirmed 429; ordinary request failures never rotate accounts.
+    const accountCooldowns = new Map<string, number>()
+    const credentials = yield* Credential.Service
+    yield* ctx.session.hook("retry", (event) =>
+      Effect.gen(function* () {
+        if (event.model?.providerID !== Provider.ID.opencode || ![402, 429].includes(event.error?.status ?? 0)) return
+        const accounts = (yield* credentials.list(Integration.ID.make("opencode"))).filter(
+          (account) => account.value.type === "oauth",
+        )
+        if (accounts.length < 2) return
+        const current = yield* ctx.integration.connection.active("opencode")
+        if (!current || current.type !== "credential") return
+        const currentID = current.id
+        const now = Date.now()
+        accountCooldowns.set(currentID, now + 60_000)
+        const start = accounts.findIndex((account) => account.id === currentID)
+        if (start < 0) return
+        for (let offset = 1; offset < accounts.length; offset++) {
+          const candidate = accounts[(start + offset) % accounts.length]
+          if ((accountCooldowns.get(candidate.id) ?? 0) > now) continue
+          yield* credentials.activate(candidate.id)
+          yield* Effect.logInfo("OpenCode account rotated after rate limit", {
+            integrationID: "opencode",
+            from: currentID,
+            to: candidate.id,
+          })
+          return
+        }
+      }),
+      { providerID: Provider.ID.opencode },
+    )
     // Console inference rejects a missing SSO sign-in with a generic 401/403. Re-check the Console config, which
     // reports the reason, and replace the response with instructions when the connection needs the user.
     // A client retrying rejected inference would otherwise send one config request per failed response.
     const explain = (event: SessionHttpResponse) =>
       Effect.gen(function* () {
+        if (event.response.status === 402 || event.response.status === 429) {
+          const accounts = (yield* credentials.list(Integration.ID.make("opencode"))).filter(
+            (account) => account.value.type === "oauth",
+          )
+          // A quota response is only made retryable when another OAuth account can actually take over.
+          // Preserve the existing single-account behavior: a Go usage-limit response remains a terminal error.
+          if (accounts.length >= 2) {
+            const headers = new Headers(event.response.headers)
+            headers.set("x-should-retry", "true")
+            event.response = new Response(event.response.body, {
+              status: event.response.status,
+              statusText: event.response.statusText,
+              headers,
+            })
+          }
+          return
+        }
         if (event.response.status !== 401 && event.response.status !== 403) return
         yield* check(Duration.seconds(30))
         const status = reported

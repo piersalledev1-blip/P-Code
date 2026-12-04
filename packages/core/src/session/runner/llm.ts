@@ -339,7 +339,7 @@ const layer = Layer.effect(
             if (isProviderLimitError(outcome.error)) {
               const fallback = yield* context.fallback(loaded)
               if (fallback) {
-                yield* Effect.logInfo("Provider limit reached; continuing with the next configured free provider", {
+                yield* Effect.logInfo("Provider limit reached; temporarily failing over to the next configured provider", {
                   sessionID,
                   from: loaded.model.ref,
                   to: fallback.model.ref,
@@ -489,7 +489,6 @@ export const node = makeLocationNode({
 /** Only quota/rate-limit and temporary provider-capacity failures trigger cross-provider failover. */
 function isProviderLimitError(error: SessionError.Error) {
   const message = error.message.toLowerCase()
-  return error.status === 429 ||
-    (error.status === 503 && /overload|capacity|temporarily unavailable/.test(message)) ||
-    /rate.?limit|quota exceeded|resource exhausted|too many requests|model overloaded|capacity exceeded/.test(message)
+  return [401, 403, 408, 425, 429, 500, 502, 503, 504].includes(error.status ?? 0) ||
+    /unauthorized|invalid api key|authentication failed|rate.?limit|quota exceeded|resource exhausted|too many requests|model overloaded|capacity exceeded|temporarily unavailable/.test(message)
 }

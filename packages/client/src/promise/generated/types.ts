@@ -2575,6 +2575,7 @@ export type ConfigEntry =
           [x: string]: {
             canonical?: ProviderID
             name?: string
+            defaultModel?: string
             env?: Array<string>
             package?: string
             compatibility?: ProviderCompatibility
@@ -4965,7 +4966,10 @@ export type ConfigGetOutput = Array<ConfigEntry>
 
 export type ConfigShellsOutput = Array<ConfigShellOption>
 
-export type ExperimentalConfigUpdateInput = { readonly shell: string | null }
+export type ExperimentalConfigUpdateInput = {
+  readonly shell?: string | null | undefined
+  readonly providerDefaults?: { readonly [x: string]: { readonly defaultModel: string | null } } | undefined
+}
 
 export type ExperimentalConfigUpdateOutput = void
 

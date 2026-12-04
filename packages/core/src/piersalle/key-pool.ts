@@ -29,11 +29,21 @@ function cooldown(response: HttpClientResponse.HttpClientResponse) {
   return Number.isFinite(seconds) && retry?.trim() !== "" ? Date.now() + Math.max(1000, seconds * 1000)
     : Number.isFinite(date) ? Math.max(Date.now() + 1000, date) : Date.now() + 60_000
 }
-export const keyPoolMiddleware: HttpMiddleware = (request, handler) => Effect.gen(function* () {
-  const metadata = yield* Effect.tryPromise({ try: () => KeyStore.list(), catch: () => new Error("Secure API key metadata is unavailable") })
+
+// Authentication and rate-limit failures can be specific to one credential. Do not
+// rotate keys for request validation errors or provider-wide server failures.
+function shouldRotate(response: HttpClientResponse.HttpClientResponse) {
+  return response.status === 401 || response.status === 403 || response.status === 429
+}
+function keyCooldown(response: HttpClientResponse.HttpClientResponse) {
+  return response.status === 429 ? cooldown(response) : Date.now() + 5 * 60_000
+}
+export function createKeyPoolMiddleware(store: Pick<typeof KeyStore, "list" | "secrets">): HttpMiddleware {
+  return (request, handler) => Effect.gen(function* () {
+  const metadata = yield* Effect.tryPromise({ try: () => store.list(), catch: () => new Error("Secure API key metadata is unavailable") })
   const provider = providerFor(request.url, [...new Set(metadata.map(item => item.provider))])
   if (!provider) return yield* handler(request)
-  const entries = yield* Effect.tryPromise({ try: () => KeyStore.secrets(provider), catch: () => new Error("OS secure credential store is unavailable") })
+  const entries = yield* Effect.tryPromise({ try: () => store.secrets(provider), catch: () => new Error("OS secure credential store is unavailable") })
   if (!entries.length) return yield* handler(request)
   const now = Date.now(), start = (cursors.get(provider) ?? 0) % entries.length
   const ordered = entries.map((entry, offset) => ({ entry, index: (start + offset) % entries.length }))
@@ -42,9 +52,11 @@ export const keyPoolMiddleware: HttpMiddleware = (request, handler) => Effect.ge
   for (const candidate of ordered) {
     cursors.set(provider, (candidate.index + 1) % entries.length)
     response = yield* handler(withKey(provider, request, candidate.entry.key))
-    if (response.status !== 429) return response
-    cooldowns.set(`${provider}:${candidate.entry.id}`, cooldown(response))
+    if (!shouldRotate(response)) return response
+    cooldowns.set(`${provider}:${candidate.entry.id}`, keyCooldown(response))
   }
   return response!
-})
+  })
+}
+export const keyPoolMiddleware: HttpMiddleware = createKeyPoolMiddleware(KeyStore)
 export function resetKeyPoolForTests() { cursors.clear(); cooldowns.clear() }

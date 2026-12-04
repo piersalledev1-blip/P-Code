@@ -1,4 +1,4 @@
-export const popularProviders = ["nvidia", "google", "openrouter", "iteracompute", "ollama"]
+export const popularProviders = ["opencode", "nvidia", "openrouter", "google", "iteracompute", "ollama"]
 
 export const PIERSALLE_PROVIDER_IDS = new Set(popularProviders)
 

@@ -303,7 +303,17 @@ const layer = Layer.effect(
         const value = yield* read()
         const requested = value.data.defaultModel
         const model = requested && value.byProvider.get(requested.providerID)?.get(requested.modelID)
-        return model?.enabled ? model : value.available.find(supportsText)
+        if (model?.enabled) return model
+        // OpenCode Console is Piersalle's primary provider. Prefer its free DeepSeek model
+        // when available, while preserving an explicit user-selected model above.
+        return value.available.find(
+          (candidate) =>
+            candidate.providerID === "opencode" &&
+            candidate.id === "deepseek-v4.1-flash-free" &&
+            supportsText(candidate),
+        ) ?? value.available.find((candidate) => candidate.providerID === "opencode" && supportsText(candidate))
+          ?? value.available.find((candidate) => candidate.providerID === "nvidia" && supportsText(candidate))
+          ?? value.available.find(supportsText)
       }),
       small: Effect.fn("Model.small")(function* (providerID) {
         const value = yield* read()
