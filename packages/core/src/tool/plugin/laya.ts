@@ -58,7 +58,7 @@ export const completionIssue = (state: State): string | undefined => {
   if (incompleteChecks.length > 0)
     return `Cannot mark Laya completed while verification is not fully passed: ${incompleteChecks.map((check) => check.name).join(", ")}.`
 
-  const buildLike = /build|website|web app|frontend|ui|interface|responsive/i.test(state.objective)
+  const buildLike = /\b(build|website|web app|frontend|ui|interface|responsive)\b/i.test(state.objective)
   if (buildLike) {
     const visual = state.verification.find((check) => /visual.*chrome|chrome.*visual/i.test(check.name))
     const responsive = state.verification.find((check) => /responsive.*visual|visual.*responsive/i.test(check.name))
@@ -71,6 +71,11 @@ export const completionIssue = (state: State): string | undefined => {
       return "Responsive visual review must record the required viewport evidence: 1440x900, 1024x768, 768x1024, 390x844, and 360x800."
   }
 }
+
+// Session metadata is persisted in the database on every update, so the state
+// fields are bounded to keep a runaway run from growing the session without limit.
+const LIMITS = { objective: 8_000, step: 4_000, nextAction: 4_000, task: 2_000, result: 20_000, detail: 4_000, name: 200, workers: 50, checks: 50 } as const
+const clamp = (value: string | undefined, max: number) => (value === undefined ? undefined : value.slice(0, max))
 
 export const State = Schema.Struct({
   phase: Schema.Literals([
@@ -207,6 +212,10 @@ export const Plugin = {
                   ),
                 )
 
+              if ((input.workers?.length ?? 0) > LIMITS.workers)
+                return yield* new ToolFailure({ message: `At most ${LIMITS.workers} workers can be tracked at once.` })
+              if ((input.verification?.length ?? 0) > LIMITS.checks)
+                return yield* new ToolFailure({ message: `At most ${LIMITS.checks} verification checks can be tracked at once.` })
               const current = stateFromMetadata(session.metadata)
               if (input.projectContext !== undefined && input.projectContext.length > 12000)
                 return yield* new ToolFailure({ message: "projectContext exceeds the 12,000-character limit. Store a concise summary instead." })
@@ -231,7 +240,24 @@ export const Plugin = {
                 const issue = verificationIssue(check)
                 if (issue) return yield* new ToolFailure({ message: issue })
               }
-              const next = mergeState(current, effectiveInput)
+              const bounded: Input = {
+                ...effectiveInput,
+                objective: clamp(effectiveInput.objective, LIMITS.objective),
+                currentStep: clamp(effectiveInput.currentStep, LIMITS.step),
+                nextAction: clamp(effectiveInput.nextAction, LIMITS.nextAction),
+                workers: effectiveInput.workers?.map((worker) => ({
+                  ...worker,
+                  task: worker.task.slice(0, LIMITS.task),
+                  result: clamp(worker.result, LIMITS.result),
+                  attempts: worker.attempts?.map((attempt) => ({ ...attempt, result: clamp(attempt.result, LIMITS.result) })),
+                })),
+                verification: effectiveInput.verification?.map((check) => ({
+                  ...check,
+                  name: check.name.slice(0, LIMITS.name),
+                  detail: clamp(check.detail, LIMITS.detail),
+                })),
+              }
+              const next = mergeState(current, bounded)
               const completionError = completionIssue(next)
               if (completionError) {
                 return yield* new ToolFailure({

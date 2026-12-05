@@ -74,3 +74,30 @@ test("keeps a rate-limited credential cooled down for the next request", async (
   }))
   expect(second[0]).toBe("Bearer FAKE_SECRET_TWO")
 })
+
+test("does not attach a key to a host that only contains the provider id", async () => {
+  const middleware = createKeyPoolMiddleware(store)
+  const seen: string[] = []
+  await Effect.runPromise(
+    middleware(
+      HttpClientRequest.get("https://openai.attacker.example/v1/chat/completions", { headers: { Authorization: "Bearer CALLER" } }),
+      (req) => {
+        seen.push(req.headers.authorization ?? "")
+        return Effect.succeed(response(req, 200))
+      },
+    ),
+  )
+  expect(seen).toEqual(["Bearer CALLER"])
+})
+
+test("does not attach a key to a cleartext non-local provider URL", async () => {
+  const middleware = createKeyPoolMiddleware(store)
+  const seen: string[] = []
+  await Effect.runPromise(
+    middleware(HttpClientRequest.get("http://openrouter.ai/api/v1/chat/completions"), (req) => {
+      seen.push(req.headers.authorization ?? "")
+      return Effect.succeed(response(req, 200))
+    }),
+  )
+  expect(seen).toEqual([""])
+})

@@ -396,9 +396,8 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const defaultModel = () => {
       const priority = ["nvidia", "google", "openrouter", ...popularProviders.filter((id) => !["nvidia", "google", "openrouter"].includes(id))]
 
-      const connected = providers.connected().toSorted(
-        (a, b) => priority.indexOf(a.id) - priority.indexOf(b.id),
-      )
+      const rank = (id: string) => (priority.includes(id) ? priority.indexOf(id) : Number.MAX_SAFE_INTEGER)
+      const connected = providers.connected().toSorted((a, b) => rank(a.id) - rank(b.id))
 
       for (const provider of connected) {
         const first = Object.values(provider.models).find(

@@ -489,6 +489,7 @@ export const node = makeLocationNode({
 /** Only quota/rate-limit and temporary provider-capacity failures trigger cross-provider failover. */
 function isProviderLimitError(error: SessionError.Error) {
   const message = error.message.toLowerCase()
-  return [401, 403, 408, 425, 429, 500, 502, 503, 504].includes(error.status ?? 0) ||
-    /unauthorized|invalid api key|authentication failed|rate.?limit|quota exceeded|resource exhausted|too many requests|model overloaded|capacity exceeded|temporarily unavailable/.test(message)
+  return error.status === 429 ||
+    (error.status === 503 && /overload|capacity|temporarily unavailable/.test(message)) ||
+    /rate.?limit|quota exceeded|resource exhausted|too many requests|model overloaded|capacity exceeded/.test(message)
 }

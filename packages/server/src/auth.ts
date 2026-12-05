@@ -33,7 +33,7 @@ export function required(config: Info) {
 export function authorized(credentials: DecodedCredentials, config: Info) {
   if (Option.isNone(config.password) || credentials.username !== config.username) return false
   const password = Redacted.value(credentials.password)
-  return password === config.password.value || verifySession(password, config)
+  return safeEqual(password, config.password.value) || verifySession(password, config)
 }
 
 // Sessions are signed with a key derived from the server password, so rotating the password revokes every session.
@@ -58,6 +58,13 @@ export function verifySession(token: string, config: Info, now = Date.now()) {
 export function sessionCookieName(host: string | undefined) {
   const port = URL.parse(`http://${host ?? ""}`)?.port
   return port ? `opencode_session_${port}` : "opencode_session"
+}
+
+function safeEqual(input: string, expected: string) {
+  // Hash both sides first so the comparison length never depends on the secret.
+  const left = createHmac("sha256", "opencode-password").update(input).digest()
+  const right = createHmac("sha256", "opencode-password").update(expected).digest()
+  return timingSafeEqual(left, right)
 }
 
 function sign(password: string, payload: string) {
