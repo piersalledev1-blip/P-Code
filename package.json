@@ -164,7 +164,8 @@
     "sharp": "0.35.5",
     "@xmldom/xmldom": "0.8.15",
     "@hono/node-server": "2.1.6",
-    "terser": "5.46.0"
+    "terser": "5.51.4",
+    "happy-dom": "21.0.4"
   },
   "patchedDependencies": {
     "@ai-sdk/openai-compatible@2.0.41": "patches/@ai-sdk%2Fopenai-compatible@2.0.41.patch",

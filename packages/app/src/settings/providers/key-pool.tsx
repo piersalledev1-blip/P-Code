@@ -54,9 +54,12 @@ export const ProviderKeyPool: Component = () => {
       })
       setDefaults((current) => ({ ...current, [providerID]: modelID }))
 
-      showToast({ title: `${providerID} default model saved` })
+      showToast({ title: language.t("settings.providers.keyPool.defaults.saved", { provider: providerID }) ?? `${providerID} default model saved` })
     } catch (error) {
-      showToast({ title: "Could not save provider default", description: formatServerError(error, language.t) })
+      showToast({
+        title: language.t("settings.providers.keyPool.defaults.saveFailed") ?? "Could not save provider default",
+        description: formatServerError(error, language.t),
+      })
     } finally {
       setDefaultBusy(undefined)
     }
@@ -64,7 +67,10 @@ export const ProviderKeyPool: Component = () => {
 
   onMount(() => {
     void loadDefaults().catch((error) =>
-      showToast({ title: "Could not load provider defaults", description: formatServerError(error, language.t) }),
+      showToast({
+        title: language.t("settings.providers.keyPool.defaults.loadFailed") ?? "Could not load provider defaults",
+        description: formatServerError(error, language.t),
+      }),
     )
     void refresh().catch((error) =>
       showToast({ title: "Could not load API keys", description: formatServerError(error, language.t) }),
@@ -132,8 +138,8 @@ export const ProviderKeyPool: Component = () => {
     </div>
     <div class="provider-key-pool__defaults">
       <div class="provider-key-pool__defaults-heading">
-        <h3 class="settings-section-title">Provider model defaults</h3>
-        <p>Choose a separate model for each provider. Failover uses these exact selections.</p>
+        <h3 class="settings-section-title">{language.t("settings.providers.keyPool.defaults.title") ?? "Provider model defaults"}</h3>
+        <p>{language.t("settings.providers.keyPool.defaults.description") ?? "Choose a separate model for each provider. Failover uses these exact selections."}</p>
       </div>
       <For each={failoverProviders}>
         {(providerID) => {
@@ -147,7 +153,11 @@ export const ProviderKeyPool: Component = () => {
                 disabled={defaultBusy() === providerID || choices().length === 0}
                 onChange={(event) => void setDefault(providerID, event.currentTarget.value)}
               >
-                <option value="">{choices().length ? "Select a default model" : "No models available"}</option>
+                <option value="">
+                  {choices().length
+                    ? language.t("settings.providers.keyPool.defaults.select") ?? "Select a default model"
+                    : language.t("settings.providers.keyPool.defaults.unavailable") ?? "No models available"}
+                </option>
                 <For each={choices()}>{(item) => <option value={item.id}>{item.name} ({item.id})</option>}</For>
               </select>
             </label>

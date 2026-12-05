@@ -6,6 +6,7 @@ import path from "node:path"
 import type { Context } from "@opencode/plugin/effect/plugin"
 import { Effect, Schema } from "effect"
 import { Session } from "../../session.js"
+import { evaluateLayaState } from "../../laya/evaluation.js"
 
 export const name = "laya"
 
@@ -263,6 +264,15 @@ export const Plugin = {
                 return yield* new ToolFailure({
                   message: `${completionError} Keep the task incomplete and set nextAction to the corrective step. If the failure came from a worker, ask Laya for the next corrective action, apply it, then rerun the full verification loop.`,
                 })
+              }
+              if (next.phase === "completed") {
+                // The state must also be internally consistent: worker attempt history,
+                // attempt counters and verification evidence have to agree.
+                const failed = evaluateLayaState(next).filter((finding) => !finding.passed)
+                if (failed.length > 0)
+                  return yield* new ToolFailure({
+                    message: `Laya state is inconsistent: ${failed.map((finding) => finding.detail).join(" ")}`,
+                  })
               }
 
               if (input.action === "clear") {
