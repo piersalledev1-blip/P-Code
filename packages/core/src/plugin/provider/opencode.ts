@@ -567,6 +567,14 @@ export const OpencodePlugin = define<
         const reset = quotaResetLabel(event.error.retryAfterMs, body)
         const resetText = reset ? ` (resets ${reset})` : ""
         const accountNumber = (id: string) => accountIDs.indexOf(Credential.ID.make(id)) + 1
+        // Credential labels are the user-visible account names configured during connection setup.
+        // Keep a numbered fallback for older credentials that have no useful custom label.
+        const accountName = (id: string) => {
+          const account = accounts.find((item) => item.id === Credential.ID.make(id))
+          const label = account?.label.trim()
+          return label && label.toLowerCase() !== "default" ? label : `Account ${accountNumber(id)}`
+        }
+        const accountDisplay = (id: string) => `OpenCode account “${accountName(id)}”`
         if (rotation.targetID) {
           // Activation alone is not enough: prove the selected connection changed and resolves to
           // a different OAuth access token before asking SessionRunner to replay the request.
@@ -600,8 +608,8 @@ export const OpencodePlugin = define<
             return
           }
           const message = rotation.returningToFirst
-            ? `All ${accounts.length} OpenCode accounts have reached their daily free-message limits. Returning to OpenCode account ${accountNumber(rotation.targetID)} for one final retry${resetText}…`
-            : `OpenCode account ${accountNumber(current.id)} reached its daily free-message limit${resetText}. Switching to OpenCode account ${accountNumber(rotation.targetID)} and retrying the same prompt…`
+            ? `All ${accounts.length} OpenCode accounts have reached their daily free-message limits. Returning to ${accountDisplay(rotation.targetID)} for one final retry${resetText}…`
+            : `${accountDisplay(current.id)} has used its daily free messages${resetText}. Switching to ${accountDisplay(rotation.targetID)} and retrying the same prompt…`
           Object.assign(event.error, { message })
           event.decision = { retry: true, delay: 0 }
           yield* Effect.logInfo(rotation.returningToFirst
