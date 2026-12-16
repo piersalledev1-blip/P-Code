@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { isOpenCodeQuotaError, rotateOpenCodeAccount, quotaResetLabel } from "../src/plugin/provider/opencode-account-failover"
+import { isOpenCodeQuotaError, isOpenCodeAccountPoolExhausted, rotateOpenCodeAccount, quotaResetLabel } from "../src/plugin/provider/opencode-account-failover"
 
 test("recognises daily free-message exhaustion without treating generic throttles as account quota", () => {
   expect(isOpenCodeQuotaError(429, "You've used today's free message. It resets at 8:31 p.m.")).toBe(true)
@@ -35,4 +35,10 @@ test("rotation preserves the account that began the cycle even when it was not a
 test("shows provider reset time from retry-after or the quota message", () => {
   expect(quotaResetLabel(undefined, "Daily free message resets at 8:31 p.m.")).toBe("8:31 p.m.")
   expect(quotaResetLabel(60_000, "", 0)).toMatch(/^at /)
+})
+
+
+test("distinguishes account-pool exhaustion from an individual account quota retry", () => {
+  expect(isOpenCodeAccountPoolExhausted("All 3 OpenCode accounts have been tried and the daily free-message quota is still exhausted.")).toBe(true)
+  expect(isOpenCodeAccountPoolExhausted("OpenCode account 1 reached its daily free-message limit. Switching to account 2.")).toBe(false)
 })

@@ -21,6 +21,11 @@ export function isOpenCodeQuotaError(status: number | undefined, ...texts: strin
   return [402, 403, 429].includes(status ?? 0) && QUOTA_TEXT.test(texts.join("\n"))
 }
 
+/** The account plugin sets this marker only after every distinct OAuth account has been exhausted. */
+export function isOpenCodeAccountPoolExhausted(message: string) {
+  return /^all \d+ opencode accounts have been tried/i.test(message)
+}
+
 /** Try every account once, return to the account that began the cycle, then request provider fallback. */
 export function rotateOpenCodeAccount(
   accountIDs: readonly string[],

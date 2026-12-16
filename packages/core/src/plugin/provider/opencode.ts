@@ -568,7 +568,37 @@ export const OpencodePlugin = define<
         const resetText = reset ? ` (resets ${reset})` : ""
         const accountNumber = (id: string) => accountIDs.indexOf(Credential.ID.make(id)) + 1
         if (rotation.targetID) {
+          // Activation alone is not enough: prove the selected connection changed and resolves to
+          // a different OAuth access token before asking SessionRunner to replay the request.
+          const previousCredential = yield* ctx.integration.connection.resolve(current).pipe(Effect.orDie)
           yield* credentials.activate(Credential.ID.make(rotation.targetID))
+          const selected = yield* ctx.integration.connection.active("opencode")
+          if (!selected || selected.type !== "credential" || selected.id !== rotation.targetID) {
+            accountCycles.delete(event.sessionID)
+            Object.assign(event.error, { message: "OpenCode account switch could not be verified. Refusing to retry with an unconfirmed credential." })
+            event.decision = { retry: false }
+            yield* Effect.logError("OpenCode quota failover: selected credential did not match requested account", {
+              sessionID: event.sessionID,
+              requestedAccount: accountNumber(rotation.targetID),
+            })
+            return
+          }
+          const selectedCredential = yield* ctx.integration.connection.resolve(selected).pipe(Effect.orDie)
+          if (
+            previousCredential?.type !== "oauth" ||
+            selectedCredential?.type !== "oauth" ||
+            previousCredential.access === selectedCredential.access
+          ) {
+            accountCycles.delete(event.sessionID)
+            Object.assign(event.error, { message: "OpenCode account switch did not produce a distinct OAuth access token. Refusing to retry with the same credential." })
+            event.decision = { retry: false }
+            yield* Effect.logError("OpenCode quota failover: target account did not resolve to a distinct OAuth token", {
+              sessionID: event.sessionID,
+              fromAccount: accountNumber(current.id),
+              toAccount: accountNumber(rotation.targetID),
+            })
+            return
+          }
           const message = rotation.returningToFirst
             ? `All ${accounts.length} OpenCode accounts have reached their daily free-message limits. Returning to OpenCode account ${accountNumber(rotation.targetID)} for one final retry${resetText}…`
             : `OpenCode account ${accountNumber(current.id)} reached its daily free-message limit${resetText}. Switching to OpenCode account ${accountNumber(rotation.targetID)} and retrying the same prompt…`

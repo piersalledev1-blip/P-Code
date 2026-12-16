@@ -29,6 +29,8 @@ import { llmClient } from "../../effect/app-node-platform.js"
 import { StepFailedError } from "../error.js"
 import { SessionRunnerRetry } from "./retry.js"
 import { isProviderLimitError } from "./provider-limit.js"
+import { isOpenCodeAccountPoolExhausted, isOpenCodeQuotaError } from "../../plugin/provider/opencode-account-failover.js"
+import { Provider } from "../../provider.js"
 import { SessionStep } from "./step.js"
 import { PersistentPty } from "../../persistent-pty/index.js"
 import { ToolOutput } from "../../tool-output.js"
@@ -336,7 +338,15 @@ const layer = Layer.effect(
             return outcome.needsContinuation
           }),
           Retry: Effect.fnUntraced(function* (outcome) {
-            if (isProviderLimitError(outcome.error)) {
+            const openCodeAccountQuota =
+              loaded.model.ref.providerID === Provider.ID.opencode &&
+              isOpenCodeQuotaError(outcome.error.status, outcome.error.message)
+            const openCodeAccountsExhausted =
+              openCodeAccountQuota && isOpenCodeAccountPoolExhausted(outcome.error.message)
+            // OpenCode's account plugin has already switched credentials for this retry. Do not
+            // let the generic 402/429 provider fallback short-circuit the remaining account pool.
+            // Cross-provider fallback is allowed only after the plugin marks the whole pool exhausted.
+            if (isProviderLimitError(outcome.error) && (!openCodeAccountQuota || openCodeAccountsExhausted)) {
               const fallback = yield* context.fallback(loaded)
               if (fallback) {
                 yield* Effect.logInfo("Provider limit reached; temporarily failing over to the next configured provider", {
