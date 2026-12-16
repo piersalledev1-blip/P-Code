@@ -7,6 +7,7 @@ import type { Context } from "@opencode/plugin/effect/plugin"
 import { Effect, Schema } from "effect"
 import { Session } from "../../session.js"
 import { evaluateLayaState } from "../../laya/evaluation.js"
+import { readProjectContextFile } from "../project-context.js"
 
 export const name = "laya"
 
@@ -42,10 +43,37 @@ export const Verification = Schema.Struct({
 export type Verification = typeof Verification.Type
 
 export const verificationIssue = (check: Verification): string | undefined => {
-  if (check.status === "passed" && (!check.command?.trim() || check.exitCode !== 0))
-    return `Verification "${check.name}" cannot be marked passed without the executed command and exit code 0.`
+  if (check.status === "passed" && (!check.command?.trim() || check.exitCode !== 0 || !check.runID || !check.outputPath || check.checkedAt === undefined))
+    return `Verification "${check.name}" cannot be marked passed without a shell-run ID, executed command, output path, completion time, and exit code 0.`
   if (check.status === "failed" && (!check.command?.trim() || check.exitCode === undefined || check.exitCode === 0))
     return `Verification "${check.name}" marked failed must include its command and a non-zero or null exit code.`
+}
+
+/**
+ * A model may queue a verification, but it cannot self-attest a passing result.
+ * The shell job runner writes the trusted terminal result directly into session
+ * metadata. Subsequent Laya updates may preserve that exact evidence, not forge it.
+ */
+export const verificationTransitionIssue = (
+  current: State | undefined,
+  incoming: readonly Verification[],
+): string | undefined => {
+  for (const check of incoming) {
+    if (check.status !== "passed") continue
+    const trusted = current?.verification.find((previous) =>
+      previous.name === check.name &&
+      previous.status === "passed" &&
+      !!previous.runID &&
+      previous.runID === check.runID &&
+      previous.command === check.command &&
+      previous.exitCode === 0 &&
+      previous.checkedAt !== undefined &&
+      previous.checkedAt === check.checkedAt &&
+      !!previous.outputPath &&
+      previous.outputPath === check.outputPath,
+    )
+    if (!trusted) return `Verification "${check.name}" cannot be marked passed by the model. Run its command and let the shell runner record the result.`
+  }
 }
 
 export const completionIssue = (state: State): string | undefined => {
@@ -185,15 +213,9 @@ export const Plugin = {
       const stat = await fs.lstat(projectContextDirectory)
       if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("Project context directory must be a real directory inside the project")
     }
-    const readProjectContext = () => Effect.promise(async () => {
-      try {
-        const stat = await fs.lstat(projectContextDirectory)
-        if (!stat.isDirectory() || stat.isSymbolicLink()) return undefined
-        return await fs.readFile(projectContextPath, "utf8")
-      } catch {
-        return undefined
-      }
-    })
+    const readProjectContext = () => Effect.promise(() =>
+      readProjectContextFile(projectContextDirectory, projectContextPath),
+    )
 
     yield* ctx.tool
       .transform((editor) => {
@@ -237,9 +259,13 @@ export const Plugin = {
                   catch: (error) => new ToolFailure({ message: "Unable to persist project context", error }),
                 })
               }
-              for (const check of input.verification ?? []) {
-                const issue = verificationIssue(check)
-                if (issue) return yield* new ToolFailure({ message: issue })
+              if (input.verification) {
+                const transitionIssue = verificationTransitionIssue(current, input.verification)
+                if (transitionIssue) return yield* new ToolFailure({ message: transitionIssue })
+                for (const check of input.verification) {
+                  const issue = verificationIssue(check)
+                  if (issue) return yield* new ToolFailure({ message: issue })
+                }
               }
               const bounded: Input = {
                 ...effectiveInput,

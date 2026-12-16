@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { Schema } from "effect"
-import { LayaTool } from "@opencode/core/tool/plugin/laya"
+import { LayaTool, verificationTransitionIssue } from "@opencode/core/tool/plugin/laya"
 
 describe("Laya verification evidence", () => {
   test("requires a real command and exit code 0 before passing", () => {
-    expect(LayaTool.verificationIssue({ name: "Core tests", status: "passed", command: "bun test", exitCode: 0 })).toBeUndefined()
-    expect(LayaTool.verificationIssue({ name: "Core tests", status: "passed", exitCode: 0 })).toContain("executed command")
+    expect(LayaTool.verificationIssue({ name: "Core tests", status: "passed", command: "bun test", exitCode: 0, runID: "shell-1", outputPath: "/tmp/output.log", checkedAt: 100 })).toBeUndefined()
+    expect(LayaTool.verificationIssue({ name: "Core tests", status: "passed", command: "bun test", exitCode: 0 })).toContain("shell-run ID")
+    expect(LayaTool.verificationIssue({ name: "Core tests", status: "passed", exitCode: 0 })).toContain("shell-run ID")
     expect(LayaTool.verificationIssue({ name: "Core tests", status: "passed", command: "bun test", exitCode: 1 })).toContain("exit code 0")
   })
 
@@ -93,5 +94,50 @@ describe("Laya worker attempt history", () => {
     expect(worker.attempt).toBe(2)
     expect(worker.attempts?.map((item) => item.sessionID)).toEqual(["child-session-1", "child-session-2"])
     expect(worker.attempts?.[0].status).toBe("failed")
+  })
+})
+
+
+describe("Laya verification trust boundary", () => {
+  const passed = {
+    name: "Core tests",
+    status: "passed" as const,
+    command: "bun test",
+    exitCode: 0,
+    runID: "shell-run-123",
+    checkedAt: 12345,
+    outputPath: "/tmp/shell-output.log",
+  }
+
+  test("rejects a model-created passing check without shell-runner evidence", () => {
+    expect(verificationTransitionIssue(undefined, [passed])).toContain("cannot be marked passed by the model")
+  })
+
+  test("rejects forged or altered run evidence", () => {
+    const current = {
+      phase: "executing" as const,
+      objective: "Review reliability",
+      currentStep: "Verify shell run",
+      workers: [],
+      verification: [passed],
+      nextAction: "Continue",
+      updatedAt: 1,
+    }
+    expect(verificationTransitionIssue(current, [{ ...passed, runID: "invented-run" }])).toContain("cannot be marked passed")
+    expect(verificationTransitionIssue(current, [{ ...passed, outputPath: "/tmp/other.log" }])).toContain("cannot be marked passed")
+    expect(verificationTransitionIssue(current, [{ ...passed, checkedAt: 99999 }])).toContain("cannot be marked passed")
+  })
+
+  test("allows preserving an exact passing result recorded by the shell runner", () => {
+    const current = {
+      phase: "executing" as const,
+      objective: "Review reliability",
+      currentStep: "Verify shell run",
+      workers: [],
+      verification: [passed],
+      nextAction: "Continue",
+      updatedAt: 1,
+    }
+    expect(verificationTransitionIssue(current, [passed])).toBeUndefined()
   })
 })
