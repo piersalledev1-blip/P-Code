@@ -60,6 +60,7 @@ export function HomeView(props: {
         </div>
         <div class="flex items-center gap-3">
           <span class="rounded-full border border-[#8b6cff] bg-[#8b6cff]/20 px-3 py-1.5 text-[10px] font-bold tracking-wide text-[#e5ddff]">LAYA ACTIVE</span>
+          <a href="/agents" class="rounded-lg border border-[#6653b7] px-3 py-2 text-[11px] font-bold text-[#e5ddff] hover:bg-[#33275f]">Agents workspace</a>
           <span class="hidden text-[11px] font-medium text-[#c2cada] md:block">Autonomous build mode</span>
         </div>
       </header>

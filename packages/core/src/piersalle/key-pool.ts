@@ -13,6 +13,7 @@ const MAX_COOLDOWN_MS = 15 * 60_000
 // the OpenAI key.
 const aliases: Record<string, string[]> = {
   google: ["generativelanguage.googleapis.com", "aiplatform.googleapis.com"],
+  nvidia: ["integrate.api.nvidia.com"],
   gemini: ["generativelanguage.googleapis.com", "aiplatform.googleapis.com"],
   openai: ["api.openai.com"],
   anthropic: ["api.anthropic.com"],
@@ -75,10 +76,10 @@ function cooldown(response: HttpClientResponse.HttpClientResponse) {
   return Math.min(until, Date.now() + MAX_COOLDOWN_MS)
 }
 
-// Authentication and rate-limit failures can be specific to one credential. Do not
-// rotate keys for request validation errors or provider-wide server failures.
+// A rate limit can be specific to one credential. Invalid credentials (401/403),
+// request validation errors, and provider-wide server failures must not burn the pool.
 function shouldRotate(response: HttpClientResponse.HttpClientResponse) {
-  return response.status === 401 || response.status === 403 || response.status === 429
+  return response.status === 429
 }
 function keyCooldown(response: HttpClientResponse.HttpClientResponse) {
   return response.status === 429 ? cooldown(response) : Date.now() + 5 * 60_000
@@ -112,8 +113,14 @@ export function createKeyPoolMiddleware(store: Pick<typeof KeyStore, "list" | "s
     prune(provider, entries)
     const now = Date.now()
     const start = (cursors.get(provider) ?? 0) % entries.length
-    const ordered = entries.map((entry, offset) => ({ entry, index: (start + offset) % entries.length }))
-      .sort((a, b) => Number((cooldowns.get(`${provider}:${b.entry.id}`) ?? 0) <= now) - Number((cooldowns.get(`${provider}:${a.entry.id}`) ?? 0) <= now))
+    const ordered = entries
+      .map((entry, offset) => ({ entry, index: (start + offset) % entries.length }))
+      .filter(({ entry }) => (cooldowns.get(`${provider}:${entry.id}`) ?? 0) <= now)
+    if (!ordered.length) {
+      const retryAt = Math.min(...entries.map((entry) => cooldowns.get(`${provider}:${entry.id}`) ?? now))
+      const retryAfter = Math.max(1, Math.ceil((retryAt - now) / 1000))
+      return HttpClientResponse.fromWeb(request, new Response(null, { status: 429, headers: { "retry-after": String(retryAfter) } }))
+    }
     let response: HttpClientResponse.HttpClientResponse | undefined
     for (const candidate of ordered) {
       cursors.set(provider, (candidate.index + 1) % entries.length)

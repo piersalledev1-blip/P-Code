@@ -15,7 +15,7 @@ Piersalle Code includes an in-app key manager under **Settings → Providers**.
 
 The key manager stores secret values in the operating system credential service through the keyring integration. A separate metadata file stores non-secret fields such as provider ID, label, generated key ID, and creation time. On Linux, a functioning Secret Service implementation is required; the application intentionally does not fall back to writing API keys in plaintext.
 
-The runtime key pool rotates to another key for the same provider after an HTTP 401, 403 or 429 response. Server errors (5xx) and request validation errors (4xx other than 401/403/429) do not rotate keys, so a broken request is not retried against every credential.
+The runtime key pool rotates to another key for the same provider after an HTTP 429 rate-limit response. Invalid credentials (401/403), request validation errors, and provider-wide server errors do not rotate keys. NVIDIA keys are bound to NVIDIA API hosts and rotate within the NVIDIA pool. Model selection is independent of key rotation: a rate limit does not switch the selected model or provider.
 
 Keys are only attached to an explicit, exact provider host allowlist and only over HTTPS (plain HTTP is allowed for localhost providers only). Requests are never followed across redirects. A custom provider base URL that is not on the allowlist receives no pooled key.
 

@@ -165,7 +165,13 @@
     "@xmldom/xmldom": "0.8.15",
     "@hono/node-server": "2.1.6",
     "terser": "5.51.4",
-    "happy-dom": "21.0.4"
+    "happy-dom": "21.0.4",
+    "tar": "8.0.4",
+    "glob": "14.0.7",
+    "minimatch": "11.0.10",
+    "serialize-javascript": "7.1.4",
+    "@ai-sdk/provider-utils": "4.0.69",
+    "zod": "4.6.7"
   },
   "patchedDependencies": {
     "@ai-sdk/openai-compatible@2.0.41": "patches/@ai-sdk%2Fopenai-compatible@2.0.41.patch",

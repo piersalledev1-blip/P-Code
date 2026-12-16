@@ -189,6 +189,6 @@ export const ProviderKeyPool: Component = () => {
         </div>}</For>
       </Show>
     </div>
-    <p class="pc-key-pool-footnote">Keys are peers, not primary or backup credentials. Piersalle Code rotates keys on authentication failures (HTTP 401/403) and rate limits (HTTP 429).</p>
+    <p class="pc-key-pool-footnote">Keys are peers, not primary or backup credentials. Piersalle Code rotates provider keys on rate limits (HTTP 429). Invalid credentials and unrelated errors do not trigger key rotation.</p>
   </section>
 }
