@@ -33,6 +33,7 @@ import { WebSearch } from "../../websearch.js"
 import { OpencodeArtifacts } from "./opencode-artifacts.js"
 import { OpencodeWatches } from "./opencode-watches.js"
 import { ProviderRefresh } from "./refresh.js"
+import { isOpenCodeQuotaError, quotaResetLabel, rotateOpenCodeAccount } from "./opencode-account-failover.js"
 
 const clientID = "opencode-cli"
 const methodID = Integration.MethodID.make("device")
@@ -539,35 +540,59 @@ export const OpencodePlugin = define<
         }),
       )
 
-    // Rotate the stored OpenCode Console account before the session retry when the current account is rate-limited.
-    // This changes the active account only after a confirmed 429; ordinary request failures never rotate accounts.
-    const accountCooldowns = new Map<string, number>()
+    // A Console free-message quota belongs to the signed-in account, not the DeepSeek model.
+    // Try each connected OAuth account once, return to the account that started the cycle for one
+    // final confirmation, then let SessionRunner use its configured cross-provider fallback.
+    // The error message is also projected into the visible retry row, so users can see each switch.
+    const accountCycles = new Map<string, import("./opencode-account-failover.js").AccountCycle>()
     const credentials = yield* Credential.Service
     yield* ctx.session.hook("retry", (event) =>
       Effect.gen(function* () {
-        if (event.model?.providerID !== Provider.ID.opencode || ![402, 429].includes(event.error?.status ?? 0)) return
-        const accounts = (yield* credentials.list(Integration.ID.make("opencode"))).filter(
-          (account) => account.value.type === "oauth",
-        )
-        if (accounts.length < 2) return
+        const body = event.error.response?.body ?? ""
+        if (event.model.providerID !== Provider.ID.opencode || !isOpenCodeQuotaError(event.error.status, body, event.error.message))
+          return
+        const accounts = (yield* credentials.list(Integration.ID.make("opencode")))
+          .filter((account) => account.value.type === "oauth")
+          // Credential.list places the active row last; sort by stable credential ID so account numbering
+          // and rotation order do not change when activate() moves the active flag.
+          .sort((a, b) => a.id.localeCompare(b.id))
         const current = yield* ctx.integration.connection.active("opencode")
         if (!current || current.type !== "credential") return
-        const currentID = current.id
-        const now = Date.now()
-        accountCooldowns.set(currentID, now + 60_000)
-        const start = accounts.findIndex((account) => account.id === currentID)
-        if (start < 0) return
-        for (let offset = 1; offset < accounts.length; offset++) {
-          const candidate = accounts[(start + offset) % accounts.length]
-          if ((accountCooldowns.get(candidate.id) ?? 0) > now) continue
-          yield* credentials.activate(candidate.id)
-          yield* Effect.logInfo("OpenCode account rotated after rate limit", {
-            integrationID: "opencode",
-            from: currentID,
-            to: candidate.id,
+        const accountIDs = accounts.map((account) => account.id)
+        const cycle = event.attempt <= 1 ? undefined : accountCycles.get(event.sessionID)
+        const rotation = rotateOpenCodeAccount(accountIDs, current.id, cycle)
+        if (!rotation) return
+        accountCycles.set(event.sessionID, rotation.cycle)
+
+        const reset = quotaResetLabel(event.error.retryAfterMs, body)
+        const resetText = reset ? ` (resets ${reset})` : ""
+        const accountNumber = (id: string) => accountIDs.indexOf(Credential.ID.make(id)) + 1
+        if (rotation.targetID) {
+          yield* credentials.activate(Credential.ID.make(rotation.targetID))
+          const message = rotation.returningToFirst
+            ? `All ${accounts.length} OpenCode accounts have reached their daily free-message limits. Returning to OpenCode account ${accountNumber(rotation.targetID)} for one final retry${resetText}…`
+            : `OpenCode account ${accountNumber(current.id)} reached its daily free-message limit${resetText}. Switching to OpenCode account ${accountNumber(rotation.targetID)} and retrying the same prompt…`
+          Object.assign(event.error, { message })
+          event.decision = { retry: true, delay: 0 }
+          yield* Effect.logInfo(rotation.returningToFirst
+            ? "OpenCode quota failover: returning to first account"
+            : "OpenCode quota failover: switching account", {
+            sessionID: event.sessionID,
+            fromAccount: accountNumber(current.id),
+            toAccount: accountNumber(rotation.targetID),
           })
           return
         }
+
+        accountCycles.delete(event.sessionID)
+        Object.assign(event.error, {
+          message: `All ${accounts.length} OpenCode accounts have been tried and the daily free-message quota is still exhausted. Switching to the next configured provider…`,
+        })
+        event.decision = { retry: true, delay: 0 }
+        yield* Effect.logInfo("OpenCode quota failover: account pool exhausted; requesting provider fallback", {
+          sessionID: event.sessionID,
+          accountCount: accounts.length,
+        })
       }),
       { providerID: Provider.ID.opencode },
     )
@@ -576,12 +601,19 @@ export const OpencodePlugin = define<
     // A client retrying rejected inference would otherwise send one config request per failed response.
     const explain = (event: SessionHttpResponse) =>
       Effect.gen(function* () {
-        if (event.response.status === 402 || event.response.status === 429) {
+        if ([402, 403, 429].includes(event.response.status)) {
+          // Read a clone: the provider still receives the original response body. A generic 429
+          // throttle, auth failure, or payment error must not rotate OAuth accounts.
+          const body = yield* Effect.tryPromise({
+            try: () => event.response.clone().text(),
+            catch: () => "",
+          }).pipe(Effect.orElseSucceed(() => ""))
+          if (!isOpenCodeQuotaError(event.response.status, body)) return
           const accounts = (yield* credentials.list(Integration.ID.make("opencode"))).filter(
             (account) => account.value.type === "oauth",
           )
-          // A quota response is only made retryable when another OAuth account can actually take over.
-          // Preserve the existing single-account behavior: a Go usage-limit response remains a terminal error.
+          // Make only confirmed account-level quota errors retryable, and only when another
+          // connected OAuth account can take over.
           if (accounts.length >= 2) {
             const headers = new Headers(event.response.headers)
             headers.set("x-should-retry", "true")

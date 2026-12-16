@@ -1,7 +1,6 @@
 export * as SessionRunnerLLM from "./llm.js"
 
 import { Message } from "@opencode/ai/effect"
-import { SessionError } from "@opencode/schema/session-error"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
 import { Database } from "../../database/database.js"
@@ -29,6 +28,7 @@ import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { llmClient } from "../../effect/app-node-platform.js"
 import { StepFailedError } from "../error.js"
 import { SessionRunnerRetry } from "./retry.js"
+import { isProviderLimitError } from "./provider-limit.js"
 import { SessionStep } from "./step.js"
 import { PersistentPty } from "../../persistent-pty/index.js"
 import { ToolOutput } from "../../tool-output.js"
@@ -484,12 +484,3 @@ export const node = makeLocationNode({
     Database.node,
   ],
 })
-
-
-/** Only quota/rate-limit and temporary provider-capacity failures trigger cross-provider failover. */
-function isProviderLimitError(error: SessionError.Error) {
-  const message = error.message.toLowerCase()
-  return error.status === 429 ||
-    (error.status === 503 && /overload|capacity|temporarily unavailable/.test(message)) ||
-    /rate.?limit|quota exceeded|resource exhausted|too many requests|model overloaded|capacity exceeded/.test(message)
-}
